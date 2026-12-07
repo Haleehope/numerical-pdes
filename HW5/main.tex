@@ -1,0 +1,241 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\title{\vspace{-2cm}MATH 550: Final Homework}
+\author{Hope Elsayed}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+% ==================================================
+\section{Solving a Poisson Equation on a Sphere}
+% ==================================================
+
+\subsection{Finite Element Matrices}
+
+The function \texttt{get\_FEM\_Mats(V,T)} was implemented in Python to construct the global stiffness matrix $S$ and mass matrix $M$ from a triangular mesh.
+
+For each triangle with vertices $\mathbf{r}_1$, $\mathbf{r}_2$, and $\mathbf{r}_3$, the edge vectors are
+\begin{align*}
+    \mathbf{E}_1 &= \mathbf{r}_3-\mathbf{r}_2,\\
+    \mathbf{E}_2 &= \mathbf{r}_1-\mathbf{r}_3,\\
+    \mathbf{E}_3 &= \mathbf{r}_2-\mathbf{r}_1.
+\end{align*}
+
+The area of the triangle is
+\[
+    A=\frac{1}{2}
+    \|\mathbf{E}_1\times\mathbf{E}_2\|_2.
+\]
+
+The entries of the local stiffness matrix are
+\[
+    S_{ij}^k=\frac{\mathbf{E}_i\cdot\mathbf{E}_j}{4A},
+\]
+and the local mass matrix is
+\[
+    M^k=\frac{A}{12}
+    \begin{bmatrix}
+        2&1&1\\
+        1&2&1\\
+        1&1&2
+    \end{bmatrix}.
+\]
+
+The global matrices are constructed by adding the local matrix entries to their corresponding global vertex indices. 
+
+\subsection{Verification}
+
+The implementation was tested using a unit sphere with $N=2$, which contains 162 vertices and 320 triangles.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lc}
+        \toprule
+        Quantity & Numerical Result\\
+        \midrule
+        Matrix dimensions & $162\times162$\\
+        Stiffness matrix symmetry error & 0\\
+        Mass matrix symmetry error & 0\\
+        $\|S\mathbf{1}\|_2$ & $\approx 0$\\
+        Numerical surface area & 12.32985\\
+        Exact surface area & 12.56637\\
+        \bottomrule
+    \end{tabular}
+    \caption{Verification of the finite element matrices.}
+\end{table}
+
+Both matrices are symmetric, and the stiffness matrix applied to a constant function is approximately zero. It makes sense that the numerical surface area is slightly smaller than $4\pi$ because the sphere is approximated using flat triangular elements.
+
+\subsection{Poisson Equation}
+
+The Poisson equation on the unit sphere is
+\[
+    \Delta_{\mathbb{S}^2}u=-2\cos(\theta),
+\]
+with exact solution
+\[
+    u_{\mathrm{exact}}=\cos(\theta).
+\]
+
+Since $z=\cos(\theta)$ on the unit sphere, the exact solution and forcing function can be evaluated directly at the vertices:
+\[
+    u_i^{\mathrm{exact}}=z_i,
+    \qquad f_i=-2z_i.
+\]
+
+The stiffness matrix represents the negative Laplacian and is singular because a constant can be added to any solution of the Poisson equation. Therefore, the regularized system
+\[
+    (S+\epsilon I)\mathbf{u}_{\mathrm{FEM}}
+    =-M\mathbf{f}
+\]
+was solved using $\epsilon=10^{-8}$.
+
+The exact and numerical solutions are shown in Figure~\ref{fig:poisson}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]
+    {poisson_solution.pdf}
+    \caption{Exact and numerical solutions to the
+    Poisson equation on the unit sphere.}
+    \label{fig:poisson}
+\end{figure}
+
+The two solutions are visually nearly identical, indicating that the finite element approximation accurately represents the exact solution.
+
+\subsection{Convergence Analysis}
+
+The numerical error was computed using
+\[
+    E(h)=\sqrt{\mathbf{e}^TM\mathbf{e}},
+    \qquad
+    \mathbf{e}=\mathbf{u}_{\mathrm{exact}}
+    -\mathbf{u}_{\mathrm{FEM}}.
+\]
+
+The sphere was refined using six refinement levels, $N=0,\ldots,5$, with the minimum edge length used as the mesh size $h$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]
+    {fem_convergence.pdf}
+    \caption{Finite element error as a function of mesh size compared to a reference line of slope 2.}
+    \label{fig:convergence}
+\end{figure}
+
+The observed convergence order was 1.8795. This is close to the expected convergence order of 2. At finer refinement levels, the error decreases by approximately a factor of four when the mesh size is halved, demonstrating approximately quadratic convergence.
+
+
+% ==================================================
+\newpage
+\section{Mean Curvature Flow}
+% ==================================================
+
+For the second problem, I chose the third suggested application, mean curvature flow. I experimented with the Stanford Bunny as well as two marine animal meshes, a manta ray and an orca.
+
+\subsection{Numerical Method}
+
+Mean curvature flow can be interpreted as solving the heat equation on the vertex coordinates of a surface:
+\[
+    \frac{\partial V}{\partial t}
+    =\Delta_{\Gamma(t)}V,
+\]
+where $\Gamma(t)$ represents the evolving surface.
+
+Using backward Euler, the finite element discretization is
+\[
+    (M^n+\Delta t S^n)V^{n+1}=M^nV^n.
+\]
+
+Unlike the Poisson equation, the geometry changes at each time step, so both finite element matrices depend on the current vertex coordinates.
+
+However, this method produced numerical difficulties when applied to the animal meshes because some triangles nearly disappeared. This resulted in division by zero when computing the stiffness matrix and eventually produced singular linear systems.
+
+To address this issue, I used conformalized mean curvature flow, which keeps the initial stiffness matrix $S^0$ fixed while updating the mass matrix at each time step. Disclaimer: this solution was generated from ChatGPT, and its explanations make sense to me.
+
+An additional regularization term was included, giving the modified system
+\[
+    \boxed{
+        (M^n+\Delta t S^0+\epsilon I)V^{n+1}
+        =(M^n+\epsilon I)V^n
+    }
+\]
+where $\epsilon=10^{-8}$.
+
+Before each simulation, duplicate vertices, degenerate triangles, duplicate triangles, and unused vertices were removed. Each mesh was centered and normalized so that its maximum vertex distance from the origin was 1.
+
+\subsection{Simulation Parameters}
+
+Each simulation was run for 100 time steps. Smaller time steps were used for the marine animal meshes because their thinner geometric features changed more rapidly than those of the bunny.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{lccc}
+        \toprule
+        Mesh & $\Delta t$ & Time Steps & Final Time\\
+        \midrule
+        Stanford Bunny & $5\times10^{-4}$ & 100 & 0.05\\
+        Manta ray & $10^{-5}$ & 100 & 0.001\\
+        Orca & $10^{-5}$ & 100 & 0.001\\
+        \bottomrule
+    \end{tabular}
+    \caption{Simulation parameters for each animal mesh.}
+\end{table}
+
+\subsection{Stanford Bunny}
+
+The first simulation used the Stanford Bunny mesh.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]
+    {bunny_curvature_flow.pdf}
+    \caption{Conformalized mean curvature flow applied to the Stanford Bunny.}
+    \label{fig:bunny}
+\end{figure}
+
+The ears and other smaller geometric features disappear first, while the body gradually becomes smoother and rounder. The bunny also decreases in size throughout the simulation, which is consistent with the shrinking behavior of mean curvature flow.
+
+\subsection{Manta Ray}
+
+Since I am interested in ocean modeling, I also wanted to experiment with marine animal meshes. The manta ray was particularly interesting because of its thin body and tail.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]
+    {manta.pdf}
+    \caption{Conformalized mean curvature flow applied to a manta ray mesh.}
+    \label{fig:manta}
+\end{figure}
+
+The thinner features of the manta ray change much more rapidly than those of the bunny. A smaller time step was necessary to reduce numerical instability and capture the earlier stages of the flow.
+
+\subsection{Orca}
+
+The final simulation used an orca mesh to observe how curvature flow affects its dorsal fin, flippers, and tail.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]
+    {orca.pdf}
+    \caption{Conformalized mean curvature flow applied to an orca mesh.}
+    \label{fig:orca}
+\end{figure}
+
+Similar to the manta ray, the thinner features evolve rapidly. Some regions also exhibit substantial distortion, which may be related to the original mesh quality or numerical degeneration during the simulation.
+
+Overall, the results demonstrate how curvature flow smooths geometric features and causes surfaces to shrink. Smaller and thinner features generally disappear more rapidly than larger features. The Stanford Bunny produced the smoothest results, while the manta ray and orca were more sensitive to numerical difficulties. 
+
+\end{document}
